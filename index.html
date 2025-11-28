@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <!-- レスポンシブ対応のためのビューポートメタタグ -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ENNER-CRAFT CALCULATOR</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Tailwind CSS の設定 */
+        :root {
+            /* 画面幅に基づくLPフォントサイズを設定 (vwを使用) */
+            --lp-display-font: clamp(2rem, 8vw, 2.8rem); 
+            /* ボタンテキストのフォントサイズ (remを使用) */
+            --button-text-font: 0.9rem;
+            /* カウンター表示のフォントサイズ (remを使用) */
+            --counter-value-font: 1.5rem;
+        }
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #ffffff; 
+            color: #333333;
+            display: flex;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        /* Excelセル配置を再現するためのグリッドコンテナ */
+        #calculator-grid {
+            display: grid;
+            /* 4列 (A, B, C, D) の均等幅 */
+            grid-template-columns: repeat(4, 1fr); 
+            /* 11行 (1-11)。minmax(45px, 1fr) で高さも柔軟に対応 */
+            grid-template-rows: repeat(11, minmax(45px, 1fr)); 
+            gap: 8px; /* グリッドのギャップを維持 */
+            max-width: 400px; /* 最大幅を維持 */
+            width: 100%; /* 幅を画面全体に合わせる */
+            aspect-ratio: 1 / 1.5; /* グリッド全体の比率を固定して、レイアウトが崩れにくいようにする */
+            padding: 12px;
+            border-radius: 12px;
+            background-color: #f0f0f5; 
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+        }
+        
+        /* ------------------------------------
+           デュエルモード要素のスタイル
+           ------------------------------------ */
+        
+        /* LP表示エリアの基本スタイル */
+        .lp-display {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: var(--lp-display-font); /* 相対的なフォントサイズ */
+            font-weight: 900;
+            border-radius: 8px;
+            height: 100%; /* グリッドの高さを使用 */
+            cursor: pointer;
+            background-color: #ffffff; 
+            transition: box-shadow 0.2s, background-color 0.2s;
+        }
+        
+        /* LPラベルのスタイル */
+        .lp-label {
+            font-size: 0.7rem; /* 固定rem単位 */
+            font-weight: 700;
+            margin-bottom: 5px;
+            color: #374151; 
+        }
+
+        /* 変数C, D 表示エリアの基本スタイル */
+        .counter-display {
+            display: flex;
+            flex-direction: column;
+            /* C/Dの数値を中央寄せ */
+            align-items: center; 
+            justify-content: center;
+            font-size: var(--button-text-font);
+            font-weight: 600;
+            padding: 2px;
+            border-radius: 6px;
+            background-color: #e0e0e8;
+            text-align: center; /* 数値を含むテキストの中央寄せ */
+            line-height: 1.2;
+        }
+        .counter-value {
+            font-size: var(--counter-value-font); 
+            font-weight: 900;
+            line-height: 1;
+        }
+
+        /* 変更点: CL/CR の数字を大きくするカスタムスタイル */
+        .calc-button-large-counter {
+            font-size: var(--button-text-font); /* ボタンテキストのベースサイズを維持 */
+            line-height: 1.2;
+        }
+        .calc-button-large-counter > span {
+            font-size: 2.5rem; /* 大きくする */
+            font-weight: 900;
+            line-height: 1;
+        }
+
+        /* ------------------------------------
+           ボタンの基本スタイル
+           ------------------------------------ */
+        .calc-button {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: var(--button-text-font); /* 相対的なフォントサイズ */
+            font-weight: 700;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            border-radius: 6px;
+            cursor: pointer;
+            transition: transform 0.1s, opacity 0.3s, background-color 0.3s;
+            height: 100%; /* グリッドの高さを使用 */
+            line-height: 1.2;
+            text-align: center;
+            color: #1f2937; 
+            padding: 2px; /* 小さなパディング */
+        }
+        .calc-button:hover:not(:disabled) {
+            transform: scale(0.98);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+        }
+        
+        /* P効果ボタンのビビッドな色 */
+        .btn-e { background-color: #f87171; }
+        .btn-f { background-color: #fbbf24; }
+        .btn-g { background-color: #60a5fa; }
+        .btn-h { background-color: #34d399; }
+        /* 使用済みP効果ボタンの色を薄くする */
+        .disabled-effect { 
+            opacity: 0.6;
+            cursor: default !important;
+        }
+        
+        /* === ゲーム終了時の非活性スタイル === */
+        .btn-game-end {
+            opacity: 0.3; 
+            cursor: default !important;
+            box-shadow: none !important;
+            transform: none !important;
+        }
+
+        /* ボタンN (ENNER-POLIS) の動的スタイル */
+        .btn-enipoli-fire { background-color: #ef4444; color: white; } 
+        .btn-enipoli-dim { background-color: #4ade80; color: white; } 
+        @keyframes pulse-red {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .blinking {
+            animation: pulse-red 1s infinite;
+        }
+        
+        /* ------------------------------------
+           電卓モード要素のスタイル
+           ------------------------------------ */
+        
+        .calc-var-display {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            background-color: #e0e0e8; 
+            height: 100%;
+            color: #1f2937; 
+            padding: 10px;
+        }
+        
+        /* 電卓変数A2 (演算子) */
+        #calc-varA2 { 
+            grid-area: 5 / 1 / 7 / 2;
+            font-size: clamp(1.5rem, 5vw, 2.5rem); /* 相対的なフォントサイズ */
+            font-weight: 700;
+        }
+        
+        /* 電卓変数A3 (入力値) */
+        #calc-varA3 {
+            grid-area: 5 / 2 / 7 / 5;
+            font-size: clamp(2rem, 8vw, 3rem); /* 相対的なフォントサイズ */
+            font-weight: 900;
+            overflow: hidden; 
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+
+        /* 電卓ボタンの色の定義 */
+        .btn-calc-white { background-color: #f5f5f5; color: #333; }
+        .btn-calc-orange { background-color: #ff9800; color: white; } 
+        .btn-calc-blue { background-color: #2196f3; color: white; } 
+
+        /* ------------------------------------
+           グリッド配置 (共通 & 上書き) - 配置は維持
+           ------------------------------------ */
+        
+        /* デュエルモードの基本配置 */
+        #varA-container { grid-area: 1 / 1 / 4 / 3; } /* 1行目から4行目まで (3行スパン) */
+        #varB-container { grid-area: 1 / 3 / 4 / 5; } /* 1行目から4行目まで (3行スパン) */
+        #varC-container { grid-area: 4 / 1 / 5 / 3; } /* 4行目 (1行スパン) */
+        #varD-container { grid-area: 4 / 3 / 5 / 5; } /* 4行目 (1行スパン) */
+        
+        /* P効果ボタン E, F, G, H (5/1 - 7/5) - 縦2行分に拡大 */
+        #btnE { grid-area: 5 / 1 / 7 / 2; } 
+        #btnF { grid-area: 5 / 2 / 7 / 3; } 
+        #btnG { grid-area: 5 / 3 / 7 / 4; } 
+        #btnH { grid-area: 5 / 4 / 7 / 5; } 
+
+        /* 以下、全て1行上にシフトした配置 */
+        #btnP { grid-area: 7 / 1 / 9 / 2; } /* 7行目から9行目まで (2行スパン) */
+        #btnR { grid-area: 9 / 1 / 10 / 2; } /* 9行目 (1行スパン) */
+        #btnM { grid-area: 7 / 2 / 8 / 4; } /* 7行目 (1行スパン) */
+        #btnN { grid-area: 8 / 2 / 10 / 4; } /* 8行目から10行目まで (2行スパン) */
+        #btnQ { grid-area: 7 / 4 / 9 / 5; } /* 7行目から9行目まで (2行スパン) */
+        #btnS { grid-area: 9 / 4 / 10 / 5; } /* 9行目 (1行スパン) */
+        
+        #btnI { grid-area: 10 / 1 / 11 / 5; } /* 10行目 (1行スパン) */
+        #btnO { grid-area: 11 / 1 / 12 / 5; } /* 11行目 (1行スパン) - グリッドの最終行 */
+        
+        /* --- 電卓モード時の LP 表示位置の変更 --- */
+        /* 変数Aを操作するときに適用 (A2-B4) */
+        .calc-pos-A-target { grid-area: 2 / 1 / 5 / 3 !important; } 
+        /* 変数Bを操作するときに適用 (C2-D4) */
+        .calc-pos-B-target { grid-area: 2 / 3 / 5 / 5 !important; } 
+
+        /* 電卓ボタン配置（7行目から開始し、1行スパン） */
+        #calc-btn-7 { grid-area: 7 / 1 / 8 / 2; }
+        #calc-btn-8 { grid-area: 7 / 2 / 8 / 3; }
+        #calc-btn-9 { grid-area: 7 / 3 / 8 / 4; }
+        #calc-btn-C { grid-area: 7 / 4 / 8 / 5; } 
+
+        /* 電卓ボタン配置（8行目から開始し、1行スパン） */
+        #calc-btn-4 { grid-area: 8 / 1 / 9 / 2; }
+        #calc-btn-5 { grid-area: 8 / 2 / 9 / 3; }
+        #calc-btn-6 { grid-area: 8 / 3 / 9 / 4; }
+        #calc-btn-plus { grid-area: 8 / 4 / 9 / 5; }
+
+        #calc-btn-1 { grid-area: 9 / 1 / 10 / 2; }
+        #calc-btn-2 { grid-area: 9 / 2 / 10 / 3; }
+        #calc-btn-3 { grid-area: 9 / 3 / 10 / 4; }
+        #calc-btn-minus { grid-area: 9 / 4 / 10 / 5; }
+
+        #calc-btn-0 { grid-area: 10 / 1 / 11 / 2; }
+        #calc-btn-00 { grid-area: 10 / 2 / 11 / 3; }
+        #calc-btn-000 { grid-area: 10 / 3 / 11 / 4; }
+        #calc-btn-equals { grid-area: 10 / 4 / 11 / 5; }
+
+        /* BACKボタンは1セル分 (11行目) */
+        #calc-btn-B { grid-area: 11 / 1 / 12 / 5; }
+
+        /* display: none を使用する代わりに hidden 属性の存在で制御します */
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="calculator-grid">
+        
+        <!-- デュエルモードの要素を duel-element クラスでマーク -->
+        
+        <!-- 変数A (自分LP) -->
+        <div id="varA-container" class="lp-display duel-element" onclick="enterCalcMode('A')">
+            <span class="lp-label">YOU</span>
+            <span id="varA" class="lp-value">8000</span>
+        </div>
+
+        <!-- 変数B (相手LP) -->
+        <div id="varB-container" class="lp-display duel-element" onclick="enterCalcMode('B')">
+            <span class="lp-label">RIVAL</span>
+            <span id="varB" class="lp-value">8000</span>
+        </div>
+
+        <!-- 変数C (総カウンター数: CL + CR) -->
+        <div id="varC-container" class="counter-display duel-element">
+            <!-- 修正点: ラベルを 'COUNTER' に変更 -->
+            <span class="lp-label">COUNTER</span>
+            <span id="varC" class="counter-value">0</span>
+        </div>
+
+        <!-- 変数D (要求カウンター数/ゲームステータス) -->
+        <div id="varD-container" class="counter-display duel-element">
+            <span class="lp-label">UNTIL THE LESAL:</span>
+            <span id="varD" class="counter-value">9</span>
+        </div>
+        
+        <!-- P効果ボタン E, F, G, H (5/1 - 7/5) - 縦2行分に拡大 -->
+        <button id="btnE" class="calc-button btn-e duel-element" onclick="pEffect('E')">olgIA</button>
+        <button id="btnF" class="calc-button btn-f duel-element" onclick="pEffect('F')">alazonIA</button>
+        <button id="btnG" class="calc-button btn-g duel-element" onclick="pEffect('G')">tromarIA</button>
+        <button id="btnH" class="calc-button btn-h duel-element" onclick="pEffect('H')">oknirIA</button>
+
+        <!-- ボタンP (CL +1) 7/1 - 9/2 にシフト -->
+        <!-- 修正点: large-counterクラスを適用 -->
+        <button id="btnP" class="calc-button bg-green-500 hover:bg-green-600 calc-button-large-counter duel-element" onclick="incrementCL()">
+            <span id="varCL-display">0</span>
+        </button>
+        
+        <!-- ボタンM (BURN 900) 7/2 - 8/4 にシフト -->
+        <button id="btnM" class="calc-button text-white bg-orange-500 hover:bg-orange-600 duel-element" onclick="burn900()">BURN 900</button>
+        
+        <!-- ボタンQ (CR +1) 7/4 - 9/5 にシフト -->
+        <!-- 修正点: large-counterクラスを適用 -->
+        <button id="btnQ" class="calc-button bg-green-500 hover:bg-green-600 calc-button-large-counter duel-element" onclick="incrementCR()">
+            <span id="varCR-display">0</span>
+        </button>
+        
+        <!-- ボタンN (エニポリ砲発射！！) 8/2 - 10/4 にシフト -->
+        <button id="btnN" class="calc-button text-white btn-enipoli-fire duel-element" onclick="enipoli()">
+            ENNER-POLIS<br>FIRE!!
+        </button>
+        
+        <!-- ボタンR (CL = 0) 9/1 - 10/2 にシフト -->
+        <button id="btnR" class="calc-button bg-gray-400 hover:bg-gray-500 duel-element" onclick="resetCL()">
+            R
+        </button>
+        
+        <!-- ボタンS (CR = 0) 9/4 - 10/5 にシフト -->
+        <button id="btnS" class="calc-button bg-gray-400 hover:bg-gray-500 duel-element" onclick="resetCR()">
+            R
+        </button>
+        
+        <!-- ボタンI (TURN CHANGE) 10/1 - 11/5 にシフト -->
+        <button id="btnI" class="calc-button text-black bg-yellow-400 hover:bg-yellow-500 duel-element" onclick="turnReset()">TURN CHANGE</button>
+        
+        <!-- ボタンO (RESET) 11/1 - 12/5 にシフト -->
+        <button id="btnO" class="calc-button text-white bg-blue-600 hover:bg-blue-700 duel-element" onclick="fullReset()">RESET</button>
+        
+        
+        <!-- ------------------------------------
+           電卓モードの要素 (初期は hidden)
+           ------------------------------------ -->
+        
+        <!-- 電卓変数A2 (A5-A7) - 演算子 -->
+        <div id="calc-varA2" class="calc-var-display calc-element hidden">
+            <span id="varA2-symbol">-</span>
+        </div>
+
+        <!-- 電卓変数A3 (B5-D7) - 入力値 -->
+        <div id="calc-varA3" class="calc-var-display calc-element hidden">
+            <span id="varA3-value">0</span>
+        </div>
+
+        <!-- 電卓ボタン群 (7行目から開始し、1行スパン) -->
+        <button id="calc-btn-7" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('7')">7</button>
+        <button id="calc-btn-8" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('8')">8</button>
+        <button id="calc-btn-9" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('9')">9</button>
+        <button id="calc-btn-C" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcOperation('C')">C</button>
+        
+        <button id="calc-btn-4" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('4')">4</button>
+        <button id="calc-btn-5" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('5')">5</button>
+        <button id="calc-btn-6" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('6')">6</button>
+        <button id="calc-btn-plus" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcOperation('+')">+</button>
+
+        <button id="calc-btn-1" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('1')">1</button>
+        <button id="calc-btn-2" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('2')">2</button>
+        <button id="calc-btn-3" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('3')">3</button>
+        <button id="calc-btn-minus" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcOperation('-')">-</button>
+
+        <button id="calc-btn-0" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('0')">0</button>
+        <button id="calc-btn-00" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('00')">00</button>
+        <button id="calc-btn-000" class="calc-button btn-calc-white calc-element hidden" onclick="handleCalcInput('000')">000</button>
+        <button id="calc-btn-equals" class="calc-button btn-calc-orange calc-element hidden" onclick="handleCalcOperation('=')">=</button>
+
+        <button id="calc-btn-B" class="calc-button btn-calc-blue calc-element hidden" onclick="exitCalcMode()">BACK</button>
+    </div>
+
+    <!-- JavaScript ロジック -->
+    <script>
+        // ------------------------------------
+        // 1. 変数と状態の初期値設定
+        // ------------------------------------
+        const INITIAL_LP = 8000;
+        let varA = INITIAL_LP; // 自分LP
+        let varB = INITIAL_LP; // 相手LP
+        let varCL = 0;         // 左のカウンター (CL)
+        let varCR = 0;         // 右のカウンター (CR)
+        let gameEndState = null; // null:継続, 'WIN':勝利, 'LOSE':敗北
+        let enipoliFiredInSpecialState = false; // エニポリ砲が特殊な状態で発射されたか
+
+        // P効果ボタンE, F, G, Hが押されたかどうかの状態を保持
+        let pEffectUsed = {
+            'E': false,
+            'F': false,
+            'G': false,
+            'H': false
+        };
+
+        // --- 電卓モードの新しい状態 ---
+        let currentMode = 'DUEL'; // 'DUEL' or 'CALCULATOR'
+        let calculatorTarget = null; // 'A' or 'B' (現在編集対象のLP変数)
+        let calcA2 = 2; // 電卓変数A2: 1='+', 2='-' 
+        let calcA3 = 0; // 電卓変数A3: 入力値
+        
+        // ゲーム終了時に非活性化するボタンのIDリスト
+        const GAME_END_BUTTONS = ['btnE', 'btnF', 'btnG', 'btnH', 'btnP', 'btnQ', 'btnR', 'btnS', 'btnM', 'btnN', 'btnI'];
+
+
+        // ------------------------------------
+        // 2. 表示更新関数
+        // ------------------------------------
+
+        /**
+         * LPの値に応じて表示色を計算する (緑-黄-赤-黒のグラデーション)。
+         */
+        function getLPColor(value) {
+            // LPを0から8000+の値として正規化し、色を計算する。
+            const maxLP = 8000;
+            const val = Math.max(0, value);
+
+            // 8000以上: 緑 (固定)
+            if (val >= maxLP) return 'rgb(16, 185, 129)'; // Tailwind green-500
+
+            // 8000-4000: 緑 (16, 185, 129) -> 黄 (245, 158, 11)
+            if (val > 4000) {
+                const ratio = (val - 4000) / (maxLP - 4000); // 0 (4000) to 1 (8000)
+                const r = Math.round(16 + (245 - 16) * (1 - ratio));
+                const g = Math.round(185 + (158 - 185) * (1 - ratio));
+                const b = Math.round(129 + (11 - 129) * (1 - ratio));
+                return `rgb(${r}, ${g}, ${b})`;
+            }
+
+            // 4000-2000: 黄 (245, 158, 11) -> 赤 (239, 68, 68)
+            if (val > 2000) {
+                const ratio = (val - 2000) / (4000 - 2000); // 0 (2000) to 1 (4000)
+                const r = Math.round(239 + (245 - 239) * ratio);
+                const g = Math.round(68 + (158 - 68) * ratio);
+                const b = Math.round(68 + (11 - 68) * ratio);
+                return `rgb(${r}, ${g}, ${b})`;
+            }
+            
+            // 2000-0: 赤 (239, 68, 68) -> 黒 (0, 0, 0)
+            if (val > 0) {
+                const ratio = val / 2000; // 0 (0) to 1 (2000)
+                const r = Math.round(0 + (239 - 0) * ratio);
+                const g = Math.round(0 + (68 - 0) * ratio);
+                const b = Math.round(0 + (68 - 0) * ratio);
+                return `rgb(${r}, ${g}, ${b})`;
+            }
+
+            // 0: 黒 (固定)
+            return 'rgb(0, 0, 0)';
+        }
+
+        /**
+         * 変数D (要求カウンター数) の値を計算する。
+         */
+        function calculateVarD() {
+            // 変数CはCLとCRの合計
+            const currentVarC = varCL + varCR; 
+            // 相手LPが0以下なら、要求数は0
+            const requiredCount = varB <= 0 ? 0 : Math.ceil(varB / 900);
+            const remaining = requiredCount - currentVarC;
+            return Math.max(0, remaining);
+        }
+
+        /**
+         * すべての変数を画面に表示し、ボタンの状態を更新するメインの関数。
+         */
+        function updateDisplay() {
+            // === 0. モード切り替えによる要素表示制御 ===
+            const isDuelMode = currentMode === 'DUEL';
+            
+            const varAContainer = document.getElementById('varA-container');
+            const varBContainer = document.getElementById('varB-container');
+            
+            const duelElements = document.querySelectorAll('.duel-element');
+            const calcElements = document.querySelectorAll('.calc-element');
+
+            if (!isDuelMode) {
+                // --- 電卓モード ---
+                
+                // 1. カウンター表示 (C/D) とアクションボタン (E-S, I, M, N) は非表示
+                duelElements.forEach(el => {
+                    if (el.id !== 'varA-container' && el.id !== 'varB-container' && el.id !== 'btnO') {
+                        el.classList.add('hidden');
+                    }
+                });
+                document.getElementById('btnO').classList.add('hidden'); // RESETボタンも非表示
+                
+
+                // 2. 電卓要素を表示する
+                calcElements.forEach(el => el.classList.remove('hidden'));
+
+                // 3. LPコンテナの位置と表示/非表示を決定
+                varAContainer.classList.remove('calc-pos-A-target', 'calc-pos-B-target', 'hidden');
+                varBContainer.classList.remove('calc-pos-A-target', 'calc-pos-B-target', 'hidden');
+
+                if (calculatorTarget === 'A') {
+                    // 変数AをA2-B4に表示、変数Bを非表示
+                    varAContainer.classList.add('calc-pos-A-target');
+                    varBContainer.classList.add('hidden');
+                } else if (calculatorTarget === 'B') {
+                    // 変数BをC2-D4に表示、変数Aを非表示
+                    varBContainer.classList.add('calc-pos-B-target');
+                    varAContainer.classList.add('hidden');
+                }
+
+                updateCalculatorDisplay();
+                return;
+            }
+
+            // --- デュエルモードの場合 ---
+            
+            // 1. 電卓要素を非表示
+            calcElements.forEach(el => el.classList.add('hidden'));
+            
+            // 2. LPコンテナから電卓モード用のクラスを削除し、全てのLP要素を表示に戻す
+            varAContainer.classList.remove('calc-pos-A-target', 'calc-pos-B-target', 'hidden');
+            varBContainer.classList.remove('calc-pos-A-target', 'calc-pos-B-target', 'hidden');
+            
+            // 3. 全てのデュエル要素を表示に戻す
+            duelElements.forEach(el => el.classList.remove('hidden'));
+            document.getElementById('btnO').classList.remove('hidden'); // RESETボタンを表示
+            
+            // === 4. LPとカウンターのクリップ処理 ===
+            if (varA < 0) { varA = 0; }
+            if (varB < 0) { varB = 0; }
+            if (varCL < 0) { varCL = 0; }
+            if (varCR < 0) { varCR = 0; }
+            
+            const currentVarC = varCL + varCR;
+            const varD = calculateVarD();
+
+            // === 5. ゲーム終了状態の判定 ===
+            if (gameEndState === null) {
+                if (varB === 0) {
+                    gameEndState = 'WIN';
+                } else if (varA === 0) {
+                    gameEndState = 'LOSE';
+                }
+            }
+            const isGameEnd = gameEndState !== null; 
+
+            // === 6. 変数A/B (LP) の更新 ===
+            const varAValueElement = document.getElementById('varA');
+            const varBValueElement = document.getElementById('varB');
+            
+            varAValueElement.textContent = varA.toLocaleString();
+            varAValueElement.style.color = getLPColor(varA);
+
+            varBValueElement.textContent = varB.toLocaleString();
+            varBValueElement.style.color = getLPColor(varB);
+
+
+            // === 7. 変数C/D (カウンター) の更新とゲーム終了表示 ===
+            document.getElementById('varC').textContent = currentVarC;
+            document.getElementById('varD').textContent = varD;
+            
+            document.getElementById('varCL-display').textContent = varCL;
+            document.getElementById('varCR-display').textContent = varCR;
+
+            // LPラベルの要素IDが見つからないため、コンテナの最初の子要素にアクセス
+            const varCContainerLabel = document.getElementById('varC-container').querySelector('.lp-label');
+            const varDContainerLabel = document.getElementById('varD-container').querySelector('.lp-label');
+            
+            if (isGameEnd) {
+                varCContainerLabel.textContent = 'COUNTER'; 
+                varDContainerLabel.textContent = gameEndState === 'WIN' ? 'YOU WIN!' : 'YOU LOSE!'; 
+                document.getElementById('varD').textContent = '';
+            } else {
+                varCContainerLabel.textContent = 'COUNTER'; 
+                varDContainerLabel.textContent = 'UNTIL THE LESAL:';
+            }
+
+            // === 8. ボタンの非活性化とスタイル変更 ===
+            GAME_END_BUTTONS.forEach(id => {
+                const button = document.getElementById(id);
+                // RESETボタン(btnO)はリストに含まれていないため、常に有効
+                if (isGameEnd) {
+                    button.disabled = true;
+                    button.classList.add('btn-game-end');
+                } else {
+                    button.disabled = false;
+                    button.classList.remove('btn-game-end');
+                }
+            });
+
+            // P効果ボタン (E, F, G, H) の個別制御 (使用済み)
+            ['E', 'F', 'G', 'H'].forEach(key => {
+                const button = document.getElementById('btn' + key);
+                
+                // ゲーム終了状態に関わらず、使用済みなら disabled-effect を適用
+                if (pEffectUsed[key]) {
+                    button.classList.add('disabled-effect'); 
+                    // ゲーム終了時は disabled-effect に加えて btn-game-end が適用される
+                } else {
+                    button.classList.remove('disabled-effect');
+                }
+            });
+
+
+            // === 9. ボタンN (エニポリ砲) の動的スタイル更新 ===
+            const btnN = document.getElementById('btnN');
+            // 一旦全てのクラスをリセット（btn-game-endは上記で処理済み）
+            btnN.classList.remove('blinking', 'btn-enipoli-fire', 'btn-enipoli-dim');
+
+            if (isGameEnd) {
+                // disabledとbtn-game-endが適用されているため、特別な処理は不要（薄い赤色になる）
+                btnN.classList.add('btn-enipoli-fire'); 
+                btnN.innerHTML = 'ENNER-POLIS<br>FIRE!!'; // 2行表示
+            } else if (enipoliFiredInSpecialState) {
+                btnN.classList.add('btn-enipoli-dim', 'text-white');
+                btnN.innerHTML = 'ENNER-POLIS<br>NOW ON FIRE!!!'; // 2行表示
+            } else if (varD === 0 && varB > 0) {
+                btnN.classList.add('blinking', 'btn-enipoli-fire');
+                btnN.innerHTML = 'ENNER-POLIS<br>NOW ON FIRE!!!'; // 2行表示
+            } else {
+                btnN.classList.add('btn-enipoli-fire', 'text-white');
+                btnN.innerHTML = 'ENNER-POLIS<br>FIRE!!'; // 2行表示
+            }
+            
+            // RESETボタンは常に有効なので、disabledを明示的にfalseにする
+            document.getElementById('btnO').disabled = false;
+        }
+
+        /**
+         * 電卓モード中の表示更新
+         */
+        function updateCalculatorDisplay() {
+            const operatorSymbol = calcA2 === 1 ? '+' : (calcA2 === 2 ? '-' : '?');
+            document.getElementById('varA2-symbol').textContent = operatorSymbol;
+
+            document.getElementById('varA3-value').textContent = calcA3.toLocaleString();
+        }
+
+        // ------------------------------------
+        // 3. デュエルモードの挙動 (イベントハンドラ)
+        // ------------------------------------
+
+        /**
+         * ボタン E, F, G, H (P効果ボタン) の挙動
+         */
+        function pEffect(key) {
+            if (gameEndState !== null || pEffectUsed[key]) return;
+            varA -= 900;
+            pEffectUsed[key] = true;
+            updateDisplay();
+        }
+
+        /**
+         * ボタンI (ターンリセット) の挙動
+         */
+        function turnReset() {
+            if (gameEndState !== null) return;
+            pEffectUsed = { 'E': false, 'F': false, 'G': false, 'H': false };
+            enipoliFiredInSpecialState = false; // ターンリセット時にも特殊発射状態をリセット
+            updateDisplay();
+        }
+        
+        /**
+         * ボタンM (900バーン) の挙動
+         */
+        function burn900() {
+            if (gameEndState !== null) return;
+            varB -= 900;
+            updateDisplay();
+        }
+
+        /**
+         * ボタンN (エニポリ砲発射！！) の挙動
+         */
+        function enipoli() {
+            if (gameEndState !== null) return;
+            
+            const currentVarC = varCL + varCR;
+            const isSpecialState = calculateVarD() === 0 && varB > 0;
+
+            if (isSpecialState) {
+                enipoliFiredInSpecialState = true;
+            }
+            
+            const damage = currentVarC * 900;
+            varB -= damage;
+            
+            varCL = 0; 
+            varCR = 0;
+            pEffectUsed = { 'E': false, 'F': 'false', 'G': 'false', 'H': 'false' };
+
+            updateDisplay();
+        }
+        
+        /**
+         * ボタンP: 変数CLを +1 する
+         */
+        function incrementCL() {
+            if (gameEndState !== null) return;
+            varCL += 1;
+            updateDisplay();
+        }
+
+        /**
+         * ボタンQ: 変数CRを +1 する
+         */
+        function incrementCR() {
+            if (gameEndState !== null) return;
+            varCR += 1;
+            updateDisplay();
+        }
+
+        /**
+         * ボタンR: 変数CLを 0 にする
+         */
+        function resetCL() {
+            if (gameEndState !== null) return;
+            varCL = 0;
+            updateDisplay();
+        }
+
+        /**
+         * ボタンS: 変数CRを 0 にする
+         */
+        function resetCR() {
+            if (gameEndState !== null) return;
+            varCR = 0;
+            updateDisplay();
+        }
+
+
+        /**
+         * ボタンO (完全リセット) の挙動
+         */
+        function fullReset() {
+            varA = INITIAL_LP;
+            varB = INITIAL_LP;
+            varCL = 0; 
+            varCR = 0; 
+            gameEndState = null;
+            enipoliFiredInSpecialState = false;
+            // P効果の状態をすべてリセット
+            pEffectUsed = { 'E': false, 'F': false, 'G': false, 'H': false };
+
+            currentMode = 'DUEL'; 
+            calculatorTarget = null;
+            calcA2 = 2; 
+            calcA3 = 0; 
+
+            updateDisplay();
+        }
+
+
+        // ------------------------------------
+        // 4. 電卓モードの制御
+        // ------------------------------------
+
+        /**
+         * 電卓モードに移行する。
+         * @param {'A'|'B'} target - 編集対象のLP変数 ('A' または 'B')
+         */
+        function enterCalcMode(target) {
+            if (gameEndState !== null || currentMode === 'CALCULATOR') return;
+            
+            currentMode = 'CALCULATOR';
+            calculatorTarget = target;
+            calcA2 = 2; 
+            calcA3 = 0; 
+            
+            updateDisplay();
+        }
+
+        /**
+         * 電卓モードを終了し、デュエルモードに戻る。
+         */
+        function exitCalcMode() {
+            if (currentMode !== 'CALCULATOR') return;
+
+            // 計算結果をLPに適用
+            let currentLP = (calculatorTarget === 'A') ? varA : varB;
+
+            if (calcA2 === 1) { 
+                currentLP += calcA3;
+            } else if (calcA2 === 2) { 
+                currentLP -= calcA3;
+            }
+            
+            if (calculatorTarget === 'A') {
+                varA = currentLP;
+            } else {
+                varB = currentLP;
+            }
+
+            calcA2 = 2; 
+            calcA3 = 0; 
+
+            currentMode = 'DUEL';
+            calculatorTarget = null;
+
+            updateDisplay();
+        }
+
+
+        // ------------------------------------
+        // 5. 電卓ボタンの挙動
+        // ------------------------------------
+
+        /**
+         * 電卓ボタン（数字, 00, 000）の入力処理。
+         */
+        function handleCalcInput(input) {
+            if (currentMode !== 'CALCULATOR') return;
+            
+            let newValue = String(calcA3);
+            
+            // 入力値が0の場合の処理
+            if (newValue === '0' && input.length === 1) {
+                newValue = input;
+            } else {
+                newValue += input;
+            }
+
+            const maxVal = 99999999;
+            const finalValue = Math.min(Number(newValue), maxVal);
+            
+            calcA3 = finalValue;
+            updateCalculatorDisplay();
+        }
+
+        /**
+         * 電卓の操作ボタン (+, -, C, =) の処理。
+         */
+        function handleCalcOperation(operation) {
+            if (currentMode !== 'CALCULATOR') return;
+
+            switch (operation) {
+                case '+':
+                    calcA2 = 1; 
+                    break;
+                case '-':
+                    calcA2 = 2; 
+                    break;
+                case 'C':
+                    calcA3 = 0; 
+                    break;
+                case '=':
+                    // exitCalcMode() に計算ロジックを移動
+                    exitCalcMode();
+                    return; 
+            }
+            updateCalculatorDisplay();
+        }
+
+        // ------------------------------------
+        // 6. 初期化
+        // ------------------------------------
+
+        // ページロード時に実行
+        window.onload = updateDisplay;
+    </script>
+</body>
+</html>
